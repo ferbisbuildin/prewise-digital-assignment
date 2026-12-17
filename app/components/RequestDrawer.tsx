@@ -14,12 +14,12 @@ const VERB: Record<RequestEvent["action"], string> = {
   create: "created the draft", submit: "submitted it for review", approve: "approved it", reject: "rejected it", cancel: "cancelled it",
 };
 
-export function RequestDrawer({ id, onClose, api, me, users, onChanged }: {
-  id: string | null; onClose: () => void; api: Api; me: User; users: User[]; onChanged: () => void;
+export function RequestDrawer({ id, open, onClose, api, me, users, onChanged }: {
+  id: string | null; open: boolean; onClose: () => void; api: Api; me: User; users: User[]; onChanged: () => void;
 }) {
   return (
-    <Dialog open={!!id} onClose={onClose} label="Request details"
-      className="m-0 ml-auto h-dvh max-h-dvh w-full max-w-lg p-0 shadow-2xl sm:rounded-l-2xl">
+    <Dialog open={open} onClose={onClose} label="Request details"
+      className="drawer m-0 ml-auto h-dvh max-h-dvh w-full max-w-lg p-0 shadow-2xl sm:rounded-l-2xl">
       {id && <Body key={id} id={id} api={api} me={me} users={users} onClose={onClose} onChanged={onChanged} />}
     </Dialog>
   );

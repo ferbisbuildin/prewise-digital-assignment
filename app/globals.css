@@ -5,9 +5,84 @@
   --color-background: #f8fafc;
   --color-foreground: #0f172a;
   --color-primary: #2563eb;
+  --animate-spin: spin 0.6s linear infinite; /* a faster spinner reads as faster loading */
+}
+
+:root {
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-drawer: cubic-bezier(0.32, 0.72, 0, 1);
 }
 
 body {
   background: var(--color-background);
   color: var(--color-foreground);
+  -webkit-tap-highlight-color: transparent;
+}
+
+h1, h2 { text-wrap: balance; }
+
+:focus-visible { outline: 2px solid #2563eb; outline-offset: 2px; }
+
+/* Press feedback on every pressable thing. */
+button { transition: transform 160ms var(--ease-out), background-color 150ms ease, color 150ms ease, box-shadow 150ms ease, opacity 150ms ease; }
+button:not(:disabled):active { transform: scale(0.97); }
+/* List rows are wide: a whole-row scale looks wobbly, so they only darken. */
+button.row:not(:disabled):active { transform: none; background-color: #f1f5f9; }
+
+/* Hover only where a real pointer exists, so taps on phones don't leave rows "stuck" highlighted. */
+@media (hover: hover) and (pointer: fine) {
+  button.row:hover { background-color: #f8fafc; }
+}
+
+/* iOS zooms into any input under 16px. */
+@media (max-width: 639px) {
+  input, textarea, select { font-size: 16px !important; }
+}
+
+/* ---- Dialogs: native <dialog> with enter/exit transitions (exit faster than enter) ---- */
+dialog {
+  transition: transform 200ms var(--ease-out), opacity 200ms var(--ease-out),
+    overlay 200ms allow-discrete, display 200ms allow-discrete;
+}
+dialog::backdrop {
+  background: rgb(15 23 42 / 0.4);
+  transition: opacity 200ms ease, overlay 200ms allow-discrete, display 200ms allow-discrete;
+}
+dialog:not([open])::backdrop { opacity: 0; }
+dialog[open]::backdrop { opacity: 1; transition-duration: 300ms; }
+@starting-style { dialog[open]::backdrop { opacity: 0; } }
+
+/* Modal: centered, so it scales from center. */
+dialog.modal[open] { opacity: 1; transform: scale(1); transition-duration: 250ms; }
+dialog.modal:not([open]) { opacity: 0; transform: scale(0.96); }
+@starting-style { dialog.modal[open] { opacity: 0; transform: scale(0.96); } }
+
+/* Drawer: slides in from the edge it lives on. */
+dialog.drawer[open] { transform: translateX(0); transition-duration: 400ms; transition-timing-function: var(--ease-drawer); }
+dialog.drawer:not([open]) { transform: translateX(100%); transition-duration: 250ms; }
+@starting-style { dialog.drawer[open] { transform: translateX(100%); } }
+
+/* ---- Toast ---- */
+.toast { transition: transform 400ms ease, opacity 400ms ease; }
+@starting-style { .toast { transform: translateY(100%); opacity: 0; } }
+
+/* ---- One entrance for the list on first render: short, non-uniform stagger ---- */
+.enter > li { animation: rise 280ms var(--ease-out) both; }
+.enter > li:nth-child(2) { animation-delay: 30ms; }
+.enter > li:nth-child(3) { animation-delay: 55ms; }
+.enter > li:nth-child(4) { animation-delay: 75ms; }
+.enter > li:nth-child(5) { animation-delay: 90ms; }
+.enter > li:nth-child(n + 6) { animation-delay: 100ms; }
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+
+/* Status pill changes colour when a request moves on. */
+.pill { transition: background-color 200ms ease, color 200ms ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  button:not(:disabled):active { transform: none; }
+  dialog.modal:not([open]), dialog.drawer:not([open]) { transform: none; }
+  @starting-style { dialog.modal[open], dialog.drawer[open] { transform: none; } }
+  @starting-style { .toast { transform: none; } }
+  .enter > li { animation-name: fade; }
+  @keyframes fade { from { opacity: 0; } }
 }

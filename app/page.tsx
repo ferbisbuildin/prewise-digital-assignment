@@ -24,8 +24,11 @@ export default function Home() {
   const [tab, setTab] = useState<Tab>("ALL");
   const [query, setQuery] = useState("");
   const [toast, setToast] = useState<Toast | null>(null);
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null); // kept after close so the drawer can animate out with its content
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [formKey, setFormKey] = useState(0); // fresh form each time the dialog opens
   const [creating, setCreating] = useState(false);
+  const [entered, setEntered] = useState(false); // list entrance plays once, on first data
   const me = users.find((u) => u.id === userId);
 
   const api: Api = useCallback(async <T,>(path: string, init?: RequestInit, onError?: (e: ApiError | null) => void) => {
@@ -61,7 +64,9 @@ export default function Home() {
   useEffect(() => {
     if (!userId) return;
     localStorage.setItem("userId", userId);
-    api<RequestRow[]>("/api/requests").then((d) => setRequests(d ?? []));
+    let live = true; // a slow response for the previous user must not overwrite this user's list
+    api<RequestRow[]>("/api/requests").then((d) => { if (live) setRequests(d ?? []); });
+    return () => { live = false; };
   }, [userId, api]);
 
   useEffect(() => {
@@ -70,9 +75,11 @@ export default function Home() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  function openNew() { setFormKey((k) => k + 1); setCreating(true); }
+
   function switchUser(u: User) {
     if (u.id === userId) return;
-    setUserId(u.id); setRequests(null); setOpenId(null); setQuery(""); setToast(null);
+    setUserId(u.id); setRequests(null); setDrawerOpen(false); setEntered(false); setQuery(""); setToast(null);
     setTab(u.role === "REVIEWER" ? "SUBMITTED" : "ALL");
   }
 
@@ -124,7 +131,7 @@ export default function Home() {
             </p>
           </div>
           {me?.role === "CREATOR" && (
-            <button onClick={() => setCreating(true)} className={btn.primary}>
+            <button onClick={() => openNew()} className={btn.primary}>
               <svg viewBox="0 0 20 20" className="size-4" fill="currentColor" aria-hidden><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z" /></svg>
               New request
             </button>
@@ -151,14 +158,14 @@ export default function Home() {
               <li key={i} className="space-y-2 p-5"><div className="h-4 w-1/3 animate-pulse rounded bg-slate-100" /><div className="h-3 w-2/3 animate-pulse rounded bg-slate-100" /></li>
             ))}</ul>
           ) : shown.length === 0 ? (
-            <Empty tab={tab} role={me?.role} searching={!!query.trim()} onNew={() => setCreating(true)} />
+            <Empty tab={tab} role={me?.role} searching={!!query.trim()} onNew={() => openNew()} />
           ) : (
-            <ul className="divide-y divide-slate-100">
+            <ul className={`divide-y divide-slate-100 ${entered ? "" : "enter"}`} onAnimationEnd={() => setEntered(true)}>
               {shown.map((r) => {
                 const owner = userOf(r.createdBy);
                 return (
                   <li key={r.id}>
-                    <button onClick={() => setOpenId(r.id)} className="grid w-full gap-x-6 gap-y-2 px-5 py-4 text-left hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none sm:grid-cols-[1fr_auto]">
+                    <button onClick={() => { setOpenId(r.id); setDrawerOpen(true); }} className="row grid w-full gap-x-6 gap-y-2 px-5 py-4 text-left focus-visible:-outline-offset-2 sm:grid-cols-[1fr_auto]">
                       <span className="min-w-0">
                         <span className="block truncate font-medium text-slate-900">{r.title}</span>
                         <span className="mt-0.5 block truncate text-sm text-slate-500">{r.description}</span>
@@ -179,9 +186,9 @@ export default function Home() {
 
       {me && (
         <>
-          <RequestDrawer id={openId} onClose={() => setOpenId(null)} api={api} me={me} users={users}
+          <RequestDrawer id={openId} open={drawerOpen} onClose={() => setDrawerOpen(false)} api={api} me={me} users={users}
             onChanged={() => load()} />
-          <NewRequestDialog open={creating} onClose={() => setCreating(false)} api={api}
+          <NewRequestDialog key={formKey} open={creating} onClose={() => setCreating(false)} api={api}
             onCreated={(r, submitted) => {
               setCreating(false);
               setToast({ kind: "ok", text: `${submitted ? "Submitted for review" : "Saved as draft"}: ${r.title}` });
@@ -194,7 +201,7 @@ export default function Home() {
       <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
         {toast && (
           <div role={toast.kind === "error" ? "alert" : "status"}
-            className={`pointer-events-auto flex max-w-lg items-start gap-3 rounded-xl px-4 py-3 text-sm shadow-lg ${toast.kind === "ok" ? "bg-slate-900 text-white" : "border border-rose-200 bg-rose-50 text-rose-800"}`}>
+            className={`toast pointer-events-auto flex max-w-lg items-start gap-3 rounded-xl px-4 py-3 text-sm shadow-lg ${toast.kind === "ok" ? "bg-slate-900 text-white" : "border border-rose-200 bg-rose-50 text-rose-800"}`}>
             <span className="min-w-0 break-words">{toast.text}</span>
             <button onClick={() => setToast(null)} aria-label="Dismiss" className="opacity-60 hover:opacity-100">✕</button>
           </div>

@@ -9,7 +9,7 @@ export function NewRequestDialog({ open, onClose, api, onCreated }: {
 }) {
   return (
     <Dialog open={open} onClose={onClose} label="New request"
-      className="m-auto w-[calc(100%-2rem)] max-w-xl rounded-2xl p-0 shadow-2xl">
+      className="modal m-auto w-[calc(100%-2rem)] max-w-xl rounded-2xl p-0 shadow-2xl">
       <Form api={api} onClose={onClose} onCreated={onCreated} />
     </Dialog>
   );

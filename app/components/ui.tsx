@@ -24,7 +24,7 @@ const DOT: Record<Status, string> = {
 
 export function StatusPill({ status }: { status: Status }) {
   return (
-    <span className={`inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${STATUS_STYLE[status]}`}>
+    <span className={`pill inline-flex shrink-0 items-center gap-1.5 rounded-full px-2.5 py-1 text-xs font-medium ${STATUS_STYLE[status]}`}>
       <span className={`size-1.5 rounded-full ${DOT[status]}`} aria-hidden />
       {STATUS_LABEL[status]}
     </span>
@@ -60,8 +60,8 @@ export function Dialog({ open, onClose, className, children, label }: {
   return (
     <dialog ref={ref} aria-label={label} onClose={onClose}
       onClick={(e) => { if (e.target === ref.current) onClose(); }}
-      className={`bg-white text-slate-900 backdrop:bg-slate-900/40 ${className}`}>
-      {open && children}
+      className={`bg-white text-slate-900 ${className}`}>
+      {children}
     </dialog>
   );
 }
