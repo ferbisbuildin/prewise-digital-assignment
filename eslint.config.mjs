@@ -9,6 +9,12 @@ const eslintConfig = defineConfig([
   globalIgnores([
     // Default ignores of eslint-config-next:
     ".next/**",
+    ".remember/**",
+    ".claude-flow/**",
+    ".swarm/**",
+    ".remember/**",
+    ".claude-flow/**",
+    ".swarm/**",
     "out/**",
     "build/**",
     "next-env.d.ts",

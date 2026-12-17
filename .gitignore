@@ -46,3 +46,6 @@ next-env.d.ts
 .claude-flow/
 .swarm/
 Task.md
+
+.vercel
+.env*
