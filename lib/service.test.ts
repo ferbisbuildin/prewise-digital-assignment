@@ -40,11 +40,11 @@ test("US3: only reviewer approves/rejects, only from SUBMITTED", async () => {
   await svc.transitionRequest(alice, r.id, "submit");
   await rejects(svc.transitionRequest(alice, r.id, "approve"), 403, "FORBIDDEN_ROLE");
   assert.equal((await svc.transitionRequest(riya, r.id, "approve")).status, "APPROVED");
-  await rejects(svc.transitionRequest(riya, r.id, "reject"), 409, "INVALID_TRANSITION");
+  await rejects(svc.transitionRequest(riya, r.id, "reject", "late"), 409, "INVALID_TRANSITION");
 
   const r2 = await draft();
   await svc.transitionRequest(alice, r2.id, "submit");
-  assert.equal((await svc.transitionRequest(riya, r2.id, "reject")).status, "REJECTED");
+  assert.equal((await svc.transitionRequest(riya, r2.id, "reject", "Over budget")).status, "REJECTED");
 });
 
 test("US4: cancel only before approval, only by owner", async () => {
@@ -76,7 +76,7 @@ test("visibility: creators see own, reviewers see all non-drafts", async () => {
 test("concurrency: second reviewer acting on a stale status gets 409", async () => {
   const r = await draft();
   await svc.transitionRequest(alice, r.id, "submit");
-  const results = await Promise.allSettled([svc.transitionRequest(riya, r.id, "approve"), svc.transitionRequest(riya, r.id, "reject")]);
+  const results = await Promise.allSettled([svc.transitionRequest(riya, r.id, "approve"), svc.transitionRequest(riya, r.id, "reject", "Duplicate")]);
   assert.equal(results.filter((x) => x.status === "fulfilled").length, 1);
   const final = (await repo.getRequest(r.id))!.status;
   assert.ok(final === "APPROVED" || final === "REJECTED");
@@ -85,4 +85,23 @@ test("concurrency: second reviewer acting on a stale status gets 409", async () 
 test("transition payload validation", () => {
   for (const bad of [{}, { action: "delete" }, { action: "APPROVE" }, { action: "approve", extra: 1 }])
     assert.equal(transitionSchema.safeParse(bad).success, false);
+});
+
+test("reject requires a reason; history records every step with actor and note", async () => {
+  const r = await draft();
+  await svc.transitionRequest(alice, r.id, "submit");
+  await rejects(svc.transitionRequest(riya, r.id, "reject"), 400, "REASON_REQUIRED");
+  assert.equal((await repo.getRequest(r.id))!.status, "SUBMITTED"); // failed reject changed nothing
+  await svc.transitionRequest(riya, r.id, "reject", "Over budget");
+  const d = await svc.getRequestDetail(alice, r.id);
+  assert.deepEqual(d.events.map((e) => [e.action, e.fromStatus, e.toStatus, e.actorId, e.note]), [
+    ["create", null, "DRAFT", alice.id, null],
+    ["submit", "DRAFT", "SUBMITTED", alice.id, null],
+    ["reject", "SUBMITTED", "REJECTED", riya.id, "Over budget"],
+  ]);
+});
+
+test("blank notes are dropped, long notes rejected", () => {
+  assert.equal(transitionSchema.parse({ action: "approve", note: "   " }).note, undefined);
+  assert.equal(transitionSchema.safeParse({ action: "approve", note: "x".repeat(501) }).success, false);
 });

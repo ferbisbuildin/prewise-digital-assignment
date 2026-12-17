@@ -8,6 +8,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   try {
     const user = await requireUser(req);
     const id = idSchema.parse((await params).id);
-    return NextResponse.json({ data: await service.getRequest(user, id) });
+    return NextResponse.json({ data: await service.getRequestDetail(user, id) });
   } catch (e) { return toErrorResponse(e); }
 }
