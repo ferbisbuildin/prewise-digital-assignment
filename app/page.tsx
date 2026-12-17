@@ -1,270 +1,218 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { allowedActions, STATUSES, type Action, type Status } from "@/lib/workflow";
+import type { Status } from "@/lib/workflow";
 import type { RequestRow, User } from "@/lib/repo";
+import { Avatar, btn, StatusPill, STATUS_LABEL, timeAgo, type Api, type ApiError } from "./components/ui";
+import { NewRequestDialog } from "./components/NewRequestDialog";
+import { RequestDrawer } from "./components/RequestDrawer";
 
-type ApiError = { code: string; message: string; details?: { path: string; message: string }[] };
-type Api = <T>(path: string, init?: RequestInit) => Promise<T | null>;
+type Tab = Status | "ALL";
+const TABS: Record<User["role"], Tab[]> = {
+  CREATOR: ["ALL", "DRAFT", "SUBMITTED", "APPROVED", "REJECTED", "CANCELLED"],
+  REVIEWER: ["SUBMITTED", "APPROVED", "REJECTED", "CANCELLED", "ALL"],
+};
+const TAB_LABEL = (t: Tab) => (t === "ALL" ? "All" : t === "DRAFT" ? "Drafts" : STATUS_LABEL[t]);
+const ROLE_LABEL = { CREATOR: "Creator", REVIEWER: "Reviewer" };
 
-const STATUS_STYLE: Record<Status, string> = {
-  DRAFT: "bg-gray-100 text-gray-700 ring-gray-200",
-  SUBMITTED: "bg-blue-50 text-blue-700 ring-blue-200",
-  APPROVED: "bg-emerald-50 text-emerald-700 ring-emerald-200",
-  REJECTED: "bg-rose-50 text-rose-700 ring-rose-200",
-  CANCELLED: "bg-gray-50 text-gray-500 ring-gray-200",
-};
-const ACTION_STYLE: Record<Action, string> = {
-  submit: "bg-primary text-white hover:bg-blue-700",
-  approve: "bg-emerald-600 text-white hover:bg-emerald-700",
-  reject: "border border-rose-300 text-rose-700 hover:bg-rose-50",
-  cancel: "border border-gray-300 text-gray-700 hover:bg-gray-50",
-};
-const DONE: Record<Action, string> = { submit: "submitted for review", approve: "approved", reject: "rejected", cancel: "cancelled" };
-const NEEDS_CONFIRM: Action[] = ["reject", "cancel"];
-const label = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
+type Toast = { kind: "ok" | "error"; text: string };
 
 export default function Home() {
   const [users, setUsers] = useState<User[]>([]);
   const [userId, setUserId] = useState("");
   const [requests, setRequests] = useState<RequestRow[] | null>(null);
-  const [filter, setFilter] = useState<Status | "ALL">("ALL");
-  const [error, setError] = useState<ApiError | null>(null);
-  const [notice, setNotice] = useState("");
-  const [pending, setPending] = useState(""); // "<id>:<action>" while in flight or awaiting confirmation
-  const user = users.find((u) => u.id === userId);
+  const [tab, setTab] = useState<Tab>("ALL");
+  const [query, setQuery] = useState("");
+  const [toast, setToast] = useState<Toast | null>(null);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const me = users.find((u) => u.id === userId);
 
-  const api: Api = useCallback(
-    async <T,>(path: string, init?: RequestInit) => {
-      let body;
-      try {
-        const res = await fetch(path, { ...init, headers: { "Content-Type": "application/json", "x-user-id": userId } });
-        body = await res.json();
-        if (!res.ok) { setError(body.error); setNotice(""); return null; }
-      } catch {
-        setError({ code: "NETWORK_ERROR", message: "Could not reach the server. Check your connection." });
-        return null;
-      }
-      setError(null);
+  const api: Api = useCallback(async <T,>(path: string, init?: RequestInit, onError?: (e: ApiError | null) => void) => {
+    const fail = (e: ApiError) => (onError ? onError(e) : setToast({ kind: "error", text: e.message }));
+    try {
+      const res = await fetch(path, { ...init, headers: { "Content-Type": "application/json", "x-user-id": userId } });
+      const body = await res.json().catch(() => null);
+      if (!res.ok) { fail(body?.error ?? { code: "HTTP_" + res.status, message: `The server returned an error (${res.status}). Try again.` }); return null; }
+      onError?.(null);
       return body.data as T;
-    },
-    [userId],
-  );
+    } catch {
+      fail({ code: "NETWORK_ERROR", message: "Can't reach the server. Check your connection and try again." });
+      return null;
+    }
+  }, [userId]);
 
   const load = useCallback(async () => {
-    const data = await api<RequestRow[]>("/api/requests");
-    if (data) setRequests(data);
+    const d = await api<RequestRow[]>("/api/requests");
+    if (d) setRequests(d);
   }, [api]);
 
   useEffect(() => {
     fetch("/api/users").then((r) => r.json()).then((b) => {
       const list: User[] = b.data ?? [];
-      setUsers(list);
       const saved = localStorage.getItem("userId");
-      setUserId(list.some((u) => u.id === saved) ? saved! : list[0]?.id ?? "");
-    }).catch(() => setError({ code: "NETWORK_ERROR", message: "Could not load users." }));
+      const id = list.some((u) => u.id === saved) ? saved! : list[0]?.id ?? "";
+      setUsers(list);
+      setUserId(id);
+      setTab(list.find((u) => u.id === id)?.role === "REVIEWER" ? "SUBMITTED" : "ALL");
+    }).catch(() => setToast({ kind: "error", text: "Can't load users. Refresh the page to try again." }));
   }, []);
 
   useEffect(() => {
     if (!userId) return;
     localStorage.setItem("userId", userId);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- api() only sets state after an await
     api<RequestRow[]>("/api/requests").then((d) => setRequests(d ?? []));
   }, [userId, api]);
 
   useEffect(() => {
-    if (!notice) return;
-    const t = setTimeout(() => setNotice(""), 4000);
+    if (toast?.kind !== "ok") return;
+    const t = setTimeout(() => setToast(null), 3500);
     return () => clearTimeout(t);
-  }, [notice]);
+  }, [toast]);
 
-  const list = useMemo(() => requests ?? [], [requests]);
-  const counts = useMemo(() => Object.fromEntries(STATUSES.map((s) => [s, list.filter((r) => r.status === s).length])), [list]);
-  const shown = filter === "ALL" ? list : list.filter((r) => r.status === filter);
-
-  function switchUser(id: string) {
-    setUserId(id); setRequests(null); setFilter("ALL"); setError(null); setNotice(""); setPending("");
+  function switchUser(u: User) {
+    if (u.id === userId) return;
+    setUserId(u.id); setRequests(null); setOpenId(null); setQuery(""); setToast(null);
+    setTab(u.role === "REVIEWER" ? "SUBMITTED" : "ALL");
   }
 
-  async function act(r: RequestRow, action: Action) {
-    const key = `${r.id}:${action}`;
-    if (NEEDS_CONFIRM.includes(action) && pending !== `confirm:${key}`) { setPending(`confirm:${key}`); return; }
-    setPending(key);
-    const ok = await api(`/api/requests/${r.id}/transition`, { method: "POST", body: JSON.stringify({ action }) });
-    if (ok) setNotice(`“${r.title}” ${DONE[action]}.`);
-    await load(); // refresh even on failure: the error may mean our copy is stale
-    setPending("");
-  }
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { ALL: requests?.length ?? 0 };
+    for (const r of requests ?? []) c[r.status] = (c[r.status] ?? 0) + 1;
+    return c;
+  }, [requests]);
+
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (requests ?? []).filter((r) => (tab === "ALL" || r.status === tab) &&
+      (!q || r.title.toLowerCase().includes(q) || r.description.toLowerCase().includes(q)));
+  }, [requests, tab, query]);
+
+  const userOf = (id: string) => users.find((u) => u.id === id);
 
   return (
     <div className="flex-1">
-      <header className="border-b border-gray-200 bg-white/80 backdrop-blur">
+      <header className="sticky top-0 z-10 border-b border-slate-200 bg-white/90 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
           <div className="flex items-center gap-2.5">
-            <span className="grid size-8 place-items-center rounded-lg bg-gradient-to-br from-blue-600 to-purple-600 text-sm font-bold text-white">P</span>
-            <span className="text-lg font-semibold tracking-tight">Prewise Digital <span className="text-primary">Assignment</span></span>
+            <span className="grid size-8 place-items-center rounded-lg bg-blue-600 text-sm font-bold text-white">P</span>
+            <span className="font-semibold">Prewise Digital <span className="font-normal text-slate-500">Assignment</span></span>
           </div>
-          <label className="flex items-center gap-2 text-sm text-gray-500">
-            <span className="hidden sm:inline">Acting as</span>
-            <select value={userId} onChange={(e) => switchUser(e.target.value)} aria-label="Acting as user"
-              className="rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm font-medium text-gray-800 focus:outline-none focus:ring-2 focus:ring-blue-500">
-              {users.map((u) => <option key={u.id} value={u.id}>{u.name}</option>)}
-            </select>
-          </label>
+          <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1" role="radiogroup" aria-label="Switch user">
+            {users.map((u) => (
+              <button key={u.id} role="radio" aria-checked={u.id === userId} onClick={() => switchUser(u)}
+                className={`flex items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition ${u.id === userId ? "bg-white shadow-sm" : "text-slate-500 hover:text-slate-800"}`}>
+                <Avatar user={u} size="size-6" />
+                <span className="leading-tight">
+                  <span className={`block font-medium ${u.id === userId ? "text-slate-900" : ""}`}>{u.name.split(" ")[0]}</span>
+                  <span className="block text-[11px] text-slate-500">{ROLE_LABEL[u.role]}</span>
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6">
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
-            {user?.role === "REVIEWER" ? <>Review <Gradient>requests</Gradient></> : <>Your <Gradient>requests</Gradient></>}
-          </h1>
-          <p className="mt-2 text-gray-600">
-            {user?.role === "REVIEWER"
-              ? "Approve or reject requests that creators have submitted."
-              : "Draft a request, submit it for review, and track it to a decision."}
-          </p>
-        </div>
-
-        <div aria-live="polite">
-          {notice && <div className="mb-6 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">{notice}</div>}
-          {error && (
-            <div role="alert" className="mb-6 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-800">
-              <div className="flex items-start justify-between gap-4">
-                <span><span className="mr-2 rounded bg-rose-100 px-1.5 py-0.5 font-mono text-xs">{error.code}</span>{error.message}</span>
-                <button onClick={() => setError(null)} aria-label="Dismiss error" className="text-rose-500 hover:text-rose-700">✕</button>
-              </div>
-              {Array.isArray(error.details) && error.details.length > 0 && (
-                <ul className="mt-2 list-disc pl-5">{error.details.map((d, i) => <li key={i}>{d.path && <b>{d.path}: </b>}{d.message}</li>)}</ul>
-              )}
-            </div>
-          )}
-        </div>
-
-        <section className={`mb-6 grid grid-cols-2 gap-3 sm:grid-cols-3 ${user?.role === "REVIEWER" ? "lg:grid-cols-4" : "lg:grid-cols-5"}`} aria-label="Filter by status">
-          {STATUSES.filter((s) => s !== "DRAFT" || user?.role !== "REVIEWER").map((s) => (
-            <button key={s} onClick={() => setFilter(filter === s ? "ALL" : s)} aria-pressed={filter === s}
-              className={`rounded-xl border bg-white p-4 text-left shadow-sm transition ${filter === s ? "border-primary ring-2 ring-blue-100" : "border-gray-200 hover:border-gray-300"}`}>
-              <div className="text-xs font-medium uppercase tracking-wide text-gray-500">{label(s)}</div>
-              <div className="mt-1 text-2xl font-bold tabular-nums">{requests ? counts[s] : "–"}</div>
+      <main className="mx-auto w-full max-w-6xl px-4 pb-16 pt-8 sm:px-6">
+        <div className="flex flex-wrap items-end justify-between gap-4">
+          <div>
+            <h1 className="text-[28px] font-semibold tracking-tight">{me?.role === "REVIEWER" ? "Review requests" : "My requests"}</h1>
+            <p className="mt-1 text-slate-600">
+              {me?.role === "REVIEWER"
+                ? `${counts.SUBMITTED ?? 0} waiting for your decision.`
+                : "Draft a request, submit it for review and follow it to a decision."}
+            </p>
+          </div>
+          {me?.role === "CREATOR" && (
+            <button onClick={() => setCreating(true)} className={btn.primary}>
+              <svg viewBox="0 0 20 20" className="size-4" fill="currentColor" aria-hidden><path d="M10.75 4.75a.75.75 0 0 0-1.5 0v4.5h-4.5a.75.75 0 0 0 0 1.5h4.5v4.5a.75.75 0 0 0 1.5 0v-4.5h4.5a.75.75 0 0 0 0-1.5h-4.5v-4.5Z" /></svg>
+              New request
             </button>
-          ))}
-        </section>
-
-        <div className={`grid gap-6 ${user?.role === "CREATOR" ? "lg:grid-cols-[1fr_22rem]" : ""}`}>
-          <section className="flex flex-col gap-3" aria-busy={requests === null}>
-            {filter !== "ALL" && (
-              <div className="flex items-center justify-between text-sm text-gray-500">
-                <span>Showing {label(filter)} ({shown.length})</span>
-                <button onClick={() => setFilter("ALL")} className="font-medium text-primary hover:underline">Show all</button>
-              </div>
-            )}
-            {requests === null && [0, 1, 2].map((i) => <div key={i} className="h-28 animate-pulse rounded-2xl border border-gray-200 bg-white" />)}
-            {requests && shown.length === 0 && (
-              <p className="rounded-2xl border border-dashed border-gray-300 bg-white p-10 text-center text-sm text-gray-500">
-                {filter !== "ALL" ? `No ${label(filter).toLowerCase()} requests.`
-                  : user?.role === "REVIEWER" ? "Nothing has been submitted for review yet." : "No requests yet. Create your first one."}
-              </p>
-            )}
-            {requests && shown.map((r) => (
-              <article key={r.id} className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-                <div className="flex items-start justify-between gap-3">
-                  <h2 className="font-semibold break-words text-gray-900">{r.title}</h2>
-                  <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 ${STATUS_STYLE[r.status]}`}>{label(r.status)}</span>
-                </div>
-                <p className="mt-1.5 whitespace-pre-wrap break-words text-sm text-gray-600">{r.description}</p>
-                <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-                  <span className="text-xs text-gray-400">
-                    {users.find((u) => u.id === r.createdBy)?.name ?? r.createdBy} · updated {new Date(r.updatedAt).toLocaleString()}
-                  </span>
-                  <div className="flex flex-wrap gap-2">
-                    {user && allowedActions(r.status, user.role).map((a) => {
-                      const confirming = pending === `confirm:${r.id}:${a}`;
-                      return (
-                        <button key={a} disabled={!!pending && !pending.startsWith("confirm:")} onClick={() => act(r, a)}
-                          className={`rounded-lg px-3.5 py-1.5 text-sm font-medium transition disabled:opacity-50 ${confirming ? "bg-rose-600 text-white" : ACTION_STYLE[a]}`}>
-                          {pending === `${r.id}:${a}` ? "Working…" : confirming ? `Confirm ${a}?` : label(a)}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              </article>
-            ))}
-          </section>
-
-          {user?.role === "CREATOR" && (
-            <CreateForm key={user.id} api={api} onCreated={async (t) => { setNotice(`Draft “${t}” created.`); setFilter("ALL"); await load(); }} />
           )}
         </div>
+
+        <div className="mt-7 flex flex-col gap-3 border-b border-slate-200 md:flex-row md:items-end md:justify-between">
+          <nav className="-mb-px flex gap-5 overflow-x-auto" aria-label="Filter by status">
+            {me && TABS[me.role].map((t) => (
+              <button key={t} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}
+                className={`flex shrink-0 items-center gap-2 border-b-2 pb-3 text-sm font-medium ${tab === t ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:text-slate-800"}`}>
+                {TAB_LABEL(t)}
+                <span className={`rounded-full px-1.5 text-xs tabular-nums ${tab === t ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-500"}`}>{requests ? counts[t] ?? 0 : "·"}</span>
+              </button>
+            ))}
+          </nav>
+          <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search requests" aria-label="Search requests"
+            className="mb-3 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-4 focus:ring-blue-600/10 md:w-64" />
+        </div>
+
+        <section className="mt-5 overflow-hidden rounded-xl border border-slate-200 bg-white" aria-busy={requests === null}>
+          {requests === null ? (
+            <ul className="divide-y divide-slate-100">{[0, 1, 2].map((i) => (
+              <li key={i} className="space-y-2 p-5"><div className="h-4 w-1/3 animate-pulse rounded bg-slate-100" /><div className="h-3 w-2/3 animate-pulse rounded bg-slate-100" /></li>
+            ))}</ul>
+          ) : shown.length === 0 ? (
+            <Empty tab={tab} role={me?.role} searching={!!query.trim()} onNew={() => setCreating(true)} />
+          ) : (
+            <ul className="divide-y divide-slate-100">
+              {shown.map((r) => {
+                const owner = userOf(r.createdBy);
+                return (
+                  <li key={r.id}>
+                    <button onClick={() => setOpenId(r.id)} className="grid w-full gap-x-6 gap-y-2 px-5 py-4 text-left hover:bg-slate-50 focus-visible:bg-slate-50 focus-visible:outline-none sm:grid-cols-[1fr_auto]">
+                      <span className="min-w-0">
+                        <span className="block truncate font-medium text-slate-900">{r.title}</span>
+                        <span className="mt-0.5 block truncate text-sm text-slate-500">{r.description}</span>
+                      </span>
+                      <span className="flex items-center gap-4 sm:justify-end">
+                        <StatusPill status={r.status} />
+                        {me?.role === "REVIEWER" && <span className="hidden items-center gap-1.5 text-sm text-slate-600 md:flex"><Avatar user={owner} size="size-5" />{owner?.name.split(" ")[0]}</span>}
+                        <time className="w-24 text-right text-xs text-slate-400" dateTime={r.updatedAt}>{timeAgo(r.updatedAt)}</time>
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </section>
       </main>
+
+      {me && (
+        <>
+          <RequestDrawer id={openId} onClose={() => setOpenId(null)} api={api} me={me} users={users}
+            onChanged={() => load()} />
+          <NewRequestDialog open={creating} onClose={() => setCreating(false)} api={api}
+            onCreated={(r, submitted) => {
+              setCreating(false);
+              setToast({ kind: "ok", text: `${submitted ? "Submitted for review" : "Saved as draft"}: ${r.title}` });
+              setTab("ALL"); setQuery("");
+              load();
+            }} />
+        </>
+      )}
+
+      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-6 z-50 flex justify-center px-4">
+        {toast && (
+          <div role={toast.kind === "error" ? "alert" : "status"}
+            className={`pointer-events-auto flex max-w-lg items-start gap-3 rounded-xl px-4 py-3 text-sm shadow-lg ${toast.kind === "ok" ? "bg-slate-900 text-white" : "border border-rose-200 bg-rose-50 text-rose-800"}`}>
+            <span className="min-w-0 break-words">{toast.text}</span>
+            <button onClick={() => setToast(null)} aria-label="Dismiss" className="opacity-60 hover:opacity-100">✕</button>
+          </div>
+        )}
+      </div>
     </div>
   );
 }
 
-function Gradient({ children }: { children: React.ReactNode }) {
-  return <span className="bg-gradient-to-r from-blue-600 to-purple-600 bg-clip-text text-transparent">{children}</span>;
-}
-
-const field = "w-full rounded-lg border border-gray-300 bg-white p-2.5 text-sm focus:border-primary focus:outline-none focus:ring-2 focus:ring-blue-100";
-
-function CreateForm({ api, onCreated }: { api: Api; onCreated: (title: string) => Promise<void> }) {
-  const [title, setTitle] = useState("");
-  const [description, setDescription] = useState("");
-  const [freeText, setFreeText] = useState("");
-  const [busy, setBusy] = useState<"" | "create" | "extract">("");
-
-  async function create(e: React.FormEvent) {
-    e.preventDefault();
-    setBusy("create");
-    const r = await api<RequestRow>("/api/requests", { method: "POST", body: JSON.stringify({ title, description }) });
-    if (r) { setTitle(""); setDescription(""); await onCreated(r.title); }
-    setBusy("");
-  }
-
-  async function extract() {
-    setBusy("extract");
-    const out = await api<{ title: string; description: string }>("/api/extract", { method: "POST", body: JSON.stringify({ text: freeText }) });
-    if (out) { setTitle(out.title); setDescription(out.description); setFreeText(""); }
-    setBusy("");
-  }
-
+function Empty({ tab, role, searching, onNew }: { tab: Tab; role?: User["role"]; searching: boolean; onNew: () => void }) {
+  const text = searching ? "No requests match your search."
+    : role === "REVIEWER" && tab === "SUBMITTED" ? "Nothing is waiting for review. New submissions will show up here."
+    : tab === "ALL" && role === "CREATOR" ? "You haven't created any requests yet."
+    : `No ${TAB_LABEL(tab).toLowerCase()} requests.`;
   return (
-    <aside className="order-first flex flex-col gap-4 self-start lg:order-none lg:sticky lg:top-6">
-      <div className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-        <h2 className="flex items-center gap-2 font-semibold">
-          <span className="rounded-md bg-gradient-to-r from-blue-600 to-purple-600 px-1.5 py-0.5 text-[10px] font-bold uppercase text-white">AI</span>
-          Draft from a message
-        </h2>
-        <p className="mb-3 mt-1 text-xs text-gray-500">Paste an email or chat message and AI fills in the form below. Check it before saving.</p>
-        <textarea value={freeText} onChange={(e) => setFreeText(e.target.value)} rows={4} maxLength={4000} aria-label="Message to extract from"
-          placeholder="e.g. Hey, can we get 2 new monitors for the design team before Jan 10? Budget is about ₹40k."
-          className={field} />
-        <button type="button" onClick={extract} disabled={!!busy || freeText.trim().length < 10}
-          className="mt-2 w-full rounded-lg border border-gray-300 py-2 text-sm font-medium text-gray-800 hover:bg-gray-50 disabled:opacity-50">
-          {busy === "extract" ? "Extracting…" : "Extract fields"}
-        </button>
-      </div>
-
-      <form onSubmit={create} className="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm" noValidate>
-        <h2 className="mb-4 font-semibold">New request</h2>
-        <Counter label="Title" htmlFor="title" n={title.trim().length} min={3} max={120} />
-        <input id="title" value={title} onChange={(e) => setTitle(e.target.value)} maxLength={120} className={`${field} mb-4`} />
-        <Counter label="Description" htmlFor="desc" n={description.trim().length} min={10} max={2000} />
-        <textarea id="desc" value={description} onChange={(e) => setDescription(e.target.value)} rows={6} maxLength={2000} className={`${field} mb-4`} />
-        <button disabled={!!busy} className="w-full rounded-lg bg-primary py-2.5 text-sm font-semibold text-white hover:bg-blue-700 disabled:opacity-50">
-          {busy === "create" ? "Saving…" : "Save as draft"}
-        </button>
-      </form>
-    </aside>
-  );
-}
-
-function Counter({ label, htmlFor, n, min, max }: { label: string; htmlFor: string; n: number; min: number; max: number }) {
-  return (
-    <div className="mb-1.5 flex justify-between text-xs">
-      <label htmlFor={htmlFor} className="font-medium text-gray-700">{label}</label>
-      <span className={n > 0 && n < min ? "text-rose-600" : "text-gray-400"}>{n > 0 && n < min ? `min ${min} · ` : ""}{n}/{max}</span>
+    <div className="px-6 py-16 text-center">
+      <p className="text-slate-600">{text}</p>
+      {role === "CREATOR" && tab === "ALL" && !searching && <button onClick={onNew} className={`${btn.primary} mt-4`}>Create your first request</button>}
     </div>
   );
 }
