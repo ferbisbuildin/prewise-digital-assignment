@@ -16,7 +16,7 @@ npm test           # 13 tests: workflow rules, every user story via the service 
 
 The app needs no infrastructure. Without `DATABASE_URL` it uses an in-memory store. Without `OPENROUTER_API_KEY`, "Draft with AI" returns a clear `503` and everything else works.
 
-To demo it, pick a user in the **Acting as** dropdown. Alice and Bob are Creators and Riya is a Reviewer.
+To demo it, switch users with the switcher in the top-right corner. Aarav and Priya are Creators and Riya is a Reviewer.
 
 ## Environment variables
 
@@ -62,15 +62,15 @@ All endpoints except `GET /api/users` need the `x-user-id` header.
 | GET | `/api/users` | – | anyone (powers the user switcher) |
 | GET | `/api/requests` | – | Creator: own requests · Reviewer: all non-draft |
 | POST | `/api/requests` | `{ title, description }` | Creator → `201`, status `DRAFT` |
-| GET | `/api/requests/:id` | – | same visibility as list |
-| POST | `/api/requests/:id/transition` | `{ action: "submit" \| "approve" \| "reject" \| "cancel" }` | per workflow |
+| GET | `/api/requests/:id` | – | same visibility as list; includes `events` (full status history) |
+| POST | `/api/requests/:id/transition` | `{ action: "submit" \| "approve" \| "reject" \| "cancel", note?: string }` | per workflow; `reject` requires a `note` |
 | POST | `/api/extract` | `{ text }` | Creator → `{ title, description }` |
 
 Errors always have this shape: `{ "error": { "code", "message", "details?" } }`.
 
 | Status | Code | When |
 |---|---|---|
-| 400 | `VALIDATION_ERROR`, `INVALID_JSON` | Bad payload or bad id (`details` lists each field) |
+| 400 | `VALIDATION_ERROR`, `INVALID_JSON`, `REASON_REQUIRED` | Bad payload or bad id (`details` lists each field) |
 | 401 | `UNAUTHENTICATED` | Missing or unknown `x-user-id` |
 | 403 | `FORBIDDEN_ROLE`, `NOT_OWNER` | Wrong role, or a creator acting on someone else's request |
 | 404 | `NOT_FOUND` | Doesn't exist or isn't visible to you |
@@ -87,4 +87,7 @@ Errors always have this shape: `{ "error": { "code", "message", "details?" } }`.
 - **Database security:** RLS is enabled with no policies, so the Supabase anon key can't touch the data. The server connects as `app_user`, a least-privilege role with select/insert/update only.
 - **LLM output is untrusted.** The prompt treats the user's message as data, so a prompt-injection attempt was tested and ignored. Free models can be flaky, so the call retries once (but not on rate limits) and times out after 25s. Its output goes through the same Zod schema as user input and only fills in the form. The user reviews it and then saves.
 - **The repository abstraction** exists because the PRD requires the app to run locally without infrastructure, while the deployment needs data that survives restarts.
-- **UI** follows Prewise Digital's visual language: DM Sans, a slate background, blue `#2563eb` primary, the blue→purple gradient accent, and white rounded cards. Destructive actions (reject/cancel) take two clicks to confirm.
+- **Audit trail:** every create and transition writes a `request_events` row (actor, from → to, note) in the same database transaction as the change. The UI shows it as a timeline.
+- **Rejections need a reason.** It isn't in the PRD, but a creator can't act on a rejection with no explanation. Approvals take an optional note.
+- **Region:** Vercel functions are pinned to `bom1` (Mumbai, in `vercel.json`) next to the Supabase database. From the US region each API call took about 1.2s.
+- **UI** follows Prewise Digital's visual language: DM Sans, a slate background, blue `#2563eb` primary, the blue→purple gradient accent, and white rounded cards. Reject and cancel need an explicit confirm step.
