@@ -2,6 +2,7 @@
 
 A request management app built for the Prewise Digital full-stack assignment. Users create, submit and review requests, and every status change goes through rules that the backend enforces.
 **Live demo:** https://prewise-digital-assignment.vercel.app  ·  **Repo:** https://github.com/ferbisbuildin/prewise-digital-assignment
+**Live demo:** https://prewise-digital-assignment.vercel.app  ·  **Repo:** https://github.com/ferbisbuildin/prewise-digital-assignment
 
 **Stack:** Next.js 16 (App Router) · TypeScript · Zod · Supabase Postgres (optional) · OpenRouter LLM (optional) · Tailwind
 
