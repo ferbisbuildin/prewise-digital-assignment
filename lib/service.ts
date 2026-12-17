@@ -19,7 +19,7 @@ export async function getRequest(user: User, id: string) {
   return r;
 }
 
-export function createRequest(user: User, input: CreateRequestInput) {
+export async function createRequest(user: User, input: CreateRequestInput) {
   if (user.role !== "CREATOR") throw new AppError(403, "FORBIDDEN_ROLE", "Only a CREATOR can create requests.");
   return repo.createRequest({ ...input, createdBy: user.id });
 }
