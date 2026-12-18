@@ -69,6 +69,19 @@ export default function Home() {
     return () => { live = false; };
   }, [userId, api]);
 
+  // Back (gesture or button) closes an open overlay instead of leaving the app.
+  const overlay = drawerOpen || creating;
+  useEffect(() => {
+    if (!overlay) return;
+    history.pushState({ overlay: true }, "");
+    const onPop = () => { setDrawerOpen(false); setCreating(false); };
+    addEventListener("popstate", onPop);
+    return () => {
+      removeEventListener("popstate", onPop);
+      if (history.state?.overlay) history.back(); // closed from the UI: drop our entry
+    };
+  }, [overlay]);
+
   useEffect(() => {
     if (toast?.kind !== "ok") return;
     const t = setTimeout(() => setToast(null), 3500);
@@ -139,15 +152,15 @@ export default function Home() {
         </div>
 
         <div className="mt-7 flex flex-col gap-3 border-b border-slate-200 md:flex-row md:items-end md:justify-between">
-          <nav className="-mb-px flex gap-5 overflow-x-auto" aria-label="Filter by status">
+          <div role="tablist" className="tabs -mb-px flex gap-5 overflow-x-auto" aria-label="Filter by status">
             {me && TABS[me.role].map((t) => (
-              <button key={t} onClick={() => setTab(t)} aria-current={tab === t ? "page" : undefined}
+              <button key={t} onClick={() => setTab(t)} role="tab" aria-selected={tab === t}
                 className={`flex shrink-0 items-center gap-2 border-b-2 pb-3 text-sm font-medium ${tab === t ? "border-blue-600 text-blue-700" : "border-transparent text-slate-500 hover:text-slate-800"}`}>
                 {TAB_LABEL(t)}
                 <span className={`rounded-full px-1.5 text-xs tabular-nums ${tab === t ? "bg-blue-50 text-blue-700" : "bg-slate-100 text-slate-500"}`}>{requests ? counts[t] ?? 0 : "·"}</span>
               </button>
             ))}
-          </nav>
+          </div>
           <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search requests" aria-label="Search requests"
             className="mb-3 w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm focus:border-blue-600 focus:outline-none focus:ring-4 focus:ring-blue-600/10 md:w-64" />
         </div>

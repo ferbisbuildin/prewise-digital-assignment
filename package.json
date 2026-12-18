@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "tsx --test lib/*.test.ts"
+    "test": "tsx --test --import ./lib/test-setup.ts lib/*.test.ts"
   },
   "dependencies": {
     "next": "16.5.3",

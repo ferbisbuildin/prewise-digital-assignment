@@ -37,6 +37,8 @@ button.row:not(:disabled):active { transform: none; background-color: #f1f5f9; }
 /* iOS zooms into any input under 16px. */
 @media (max-width: 639px) {
   input, textarea, select { font-size: 16px !important; }
+  /* Hint that the status tabs scroll sideways. */
+  .tabs { mask-image: linear-gradient(to right, #000 85%, transparent); padding-right: 2rem; }
 }
 
 /* ---- Dialogs: native <dialog> with enter/exit transitions (exit faster than enter) ---- */

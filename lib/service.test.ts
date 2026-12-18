@@ -23,6 +23,8 @@ test("US1: draft created with defaults; invalid payloads rejected", async () => 
     { title: "Valid", description: "short" }, { title: 5, description: "long enough desc" },
     { title: "Valid", description: "long enough desc", status: "APPROVED" }, { title: "x".repeat(121), description: "long enough desc" }])
     assert.equal(createRequestSchema.safeParse(bad).success, false, JSON.stringify(bad).slice(0, 60));
+  for (const title of ["\u200b\u200b\u200b", "bad\u0000title"])
+    assert.equal(createRequestSchema.safeParse({ title, description: "long enough desc" }).success, false, JSON.stringify(title));
   assert.deepEqual(createRequestSchema.parse({ title: "  Trim me ", description: "  long enough desc  " }), { title: "Trim me", description: "long enough desc" });
   await rejects(svc.createRequest(riya, { title: "abc", description: "long enough desc" }), 403, "FORBIDDEN_ROLE");
 });

@@ -54,7 +54,7 @@ export function Dialog({ open, onClose, className, children, label }: {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
     const d = ref.current!;
-    if (open && !d.open) d.showModal();
+    if (open && !d.open) { d.showModal(); d.querySelector<HTMLElement>("[data-autofocus]")?.focus(); }
     if (!open && d.open) d.close();
   }, [open]);
   return (

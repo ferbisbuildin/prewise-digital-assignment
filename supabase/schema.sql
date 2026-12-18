@@ -1,4 +1,8 @@
--- Run once in the Supabase SQL editor. Replace <PASSWORD> before running.
+-- Run in the Supabase SQL editor. Replace <PASSWORD> before running.
+-- Re-runnable: it drops and recreates everything (all request data is lost).
+begin;
+drop table if exists request_events, requests, users cascade;
+drop type if exists request_status, user_role cascade;
 create type user_role as enum ('CREATOR','REVIEWER');
 create type request_status as enum ('DRAFT','SUBMITTED','APPROVED','REJECTED','CANCELLED');
 create table users (id text primary key, name text not null, role user_role not null);
@@ -17,7 +21,11 @@ alter table users enable row level security;
 alter table requests enable row level security;
 insert into users values ('u_creator_1','Aarav Sharma','CREATOR'),('u_creator_2','Priya Mehta','CREATOR'),('u_reviewer_1','Riya Kapoor','REVIEWER');
 -- Least-privilege role used only by the Next.js server (no delete, no DDL).
-create role app_user login password '<PASSWORD>' bypassrls;
+do $$ begin
+  if not exists (select from pg_roles where rolname = 'app_user') then
+    create role app_user login password '<PASSWORD>' bypassrls;
+  end if;
+end $$;
 grant usage on schema public to app_user;
 grant select on users to app_user;
 grant select, insert, update on requests to app_user;
@@ -36,3 +44,4 @@ create table request_events (
 create index on request_events(request_id, created_at);
 alter table request_events enable row level security;
 grant select, insert on request_events to app_user;
+commit;

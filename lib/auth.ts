@@ -7,6 +7,6 @@ export async function requireUser(req: Request): Promise<User> {
   const id = req.headers.get("x-user-id");
   if (!id) throw new AppError(401, "UNAUTHENTICATED", "Missing x-user-id header.");
   const user = await repo.getUser(id);
-  if (!user) throw new AppError(401, "UNAUTHENTICATED", `Unknown user '${id}'.`);
+  if (!user) throw new AppError(401, "UNAUTHENTICATED", "Unknown user.");
   return user;
 }

@@ -32,7 +32,7 @@ const SEED_USERS: User[] = [
   { id: "u_reviewer_1", name: "Riya Kapoor", role: "REVIEWER" },
 ];
 
-function memoryRepo(): Repo {
+export function memoryRepo(): Repo {
   const requests = new Map<string, RequestRow>();
   const events: (RequestEvent & { requestId: string })[] = [];
   const byNewest = (a: RequestRow, b: RequestRow) => b.updatedAt.localeCompare(a.updatedAt);
@@ -69,9 +69,9 @@ function memoryRepo(): Repo {
   };
 }
 
-function pgRepo(url: string): Repo {
+export function pgRepo(url: string): Repo {
   // prepare:false is required by Supabase's transaction pooler (port 6543).
-  const sql = postgres(url, { prepare: false, max: 3 });
+  const sql = postgres(url, { prepare: false, max: 1, connect_timeout: 10, idle_timeout: 20 });
   const cols = sql`id, title, description, status, created_by as "createdBy", created_at as "createdAt", updated_at as "updatedAt"`;
   // shortcut: users are seed data, so they're cached per instance; drop the cache once users can be edited.
   let users: Promise<User[]> | null = null;

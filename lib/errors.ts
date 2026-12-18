@@ -19,6 +19,7 @@ export function toErrorResponse(e: unknown) {
 }
 
 export async function readJson(req: Request): Promise<unknown> {
+  if (Number(req.headers.get("content-length")) > 100_000) throw new AppError(413, "PAYLOAD_TOO_LARGE", "Request body is too large.");
   try {
     return await req.json();
   } catch {

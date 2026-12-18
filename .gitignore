@@ -41,11 +41,4 @@ yarn-error.log*
 *.tsbuildinfo
 next-env.d.ts
 
-# local tooling
-.remember/
-.claude-flow/
-.swarm/
-Task.md
 
-.vercel
-.env*
